@@ -1,0 +1,48 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+*.egg
+dist/
+build/
+*.whl
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# pdfdecomp outputs
+out/
+logs/
+
+# Build artifacts
+build.log
+*.sif
+
+# Test outputs
+tests/output/
+
+# Model caches (large, download at build time)
+*.onnx
+*.safetensors
+
+# Docker
+.docker/
+
+# Temp files
+*.tmp
+.cache/

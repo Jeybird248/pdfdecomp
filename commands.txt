@@ -1,0 +1,5 @@
+docker build --target slim -t pdfdecomp:slim . 2>&1 | Tee-Object -FilePath build.log
+
+docker run --rm `
+--mount "type=bind,source=$($PWD)\tests\fixtures,target=/in,readonly" `
+--mount "type=bind,source=$($PWD)\out,target=/out" `

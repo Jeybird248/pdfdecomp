@@ -1,0 +1,97 @@
+Bootstrap: docker
+From: python:3.12-slim-bookworm
+
+%labels
+    Author jyeon
+    Version 0.1.0
+    Description PDF Decomposition Tool — Docling + Tesseract + OCRmyPDF
+
+%environment
+    export DOCLING_ARTIFACTS_PATH=/opt/docling_models
+    export HF_HUB_OFFLINE=1
+    export PYTHONNOUSERSITE=1
+    export PYTHONDONTWRITEBYTECODE=1
+    export PYTHONUNBUFFERED=1
+    export OMP_NUM_THREADS=4
+    export MKL_NUM_THREADS=4
+    export OPENBLAS_NUM_THREADS=4
+    export ONNXRUNTIME_NUM_THREADS=4
+    export TOKENIZERS_PARALLELISM=false
+    export MALLOC_TRIM_THRESHOLD_=65536
+    export TMPDIR=/tmp/pdfdecomp
+
+%post
+    apt-get update && apt-get install -y --no-install-recommends \
+        build-essential pkg-config cmake git curl \
+        tesseract-ocr tesseract-ocr-eng \
+        libtesseract-dev libleptonica-dev \
+        ghostscript qpdf unpaper \
+        libgl1 libglib2.0-0 libglib2.0-dev libgl-dev \
+        && rm -rf /var/lib/apt/lists/*
+
+    pip install --no-cache-dir uv
+
+    # CPU-only PyTorch — saves ~700MB vs CUDA-bundled default
+    uv pip install --system --no-cache \
+        --extra-index-url https://download.pytorch.org/whl/cpu \
+        torch torchvision
+
+    # Docling with tesserocr + chunking support
+    uv pip install --system --no-cache \
+        --extra-index-url https://download.pytorch.org/whl/cpu \
+        "docling[tesserocr]>=2.80.0,<3.0.0" \
+        "docling-core[chunking]>=2.70.0,<3.0.0"
+
+    # OCRmyPDF for recovery mode
+    uv pip install --system --no-cache ocrmypdf
+
+    # Application dependencies
+    uv pip install --system --no-cache \
+        "pypdf>=4.0.0" \
+        "Pillow>=10.0.0" \
+        "orjson>=3.9.0" \
+        "typer>=0.12.0" \
+        "pydantic>=2.0.0,<3.0.0" \
+        "pydantic-settings>=2.0.0" \
+        "rich>=13.0.0"
+
+    # Prefetch Docling model artifacts at build time
+    mkdir -p /opt/docling_models
+    docling-tools models download --all -o /opt/docling_models || \
+        python3 -c "from docling.pipeline.standard_pdf_pipeline import StandardPdfPipeline; StandardPdfPipeline.download_models_hf(local_dir='/opt/docling_models')" || \
+        echo "WARN: model prefetch incomplete — will download at first run"
+
+    # Strip build-only packages to save space
+    apt-get purge -y build-essential pkg-config cmake git libglib2.0-dev libgl-dev libtesseract-dev libleptonica-dev
+    apt-get autoremove -y
+    rm -rf /var/lib/apt/lists/*
+
+    # Strip __pycache__ to save space
+    find /usr/local/lib/python3.12/site-packages -type d -name __pycache__ -exec rm -rf {} + 2>/dev/null || true
+    find /usr/local/lib/python3.12/site-packages -name "*.pyc" -delete 2>/dev/null || true
+
+    # Create working directories
+    mkdir -p /app /tmp/pdfdecomp
+    chmod 1777 /tmp/pdfdecomp
+
+%files
+    src/pdfdecomp /app/src/pdfdecomp
+    pyproject.toml /app/pyproject.toml
+
+%post
+    cd /app && pip install --no-cache-dir -e .
+
+%runscript
+    exec python3 -m pdfdecomp "$@"
+
+%help
+    pdfdecomp — Decompose PDFs into structured text, visual assets, and a canonical manifest.
+
+    Usage (inside container):
+        apptainer run pdfdecomp.sif convert /data/in/doc.pdf -o /data/out/doc
+        apptainer run pdfdecomp.sif batch /data/in/ -o /data/out/
+        apptainer run pdfdecomp.sif inspect /data/in/doc.pdf
+
+    Bind mounts required:
+        -B /path/to/input:/data/in:ro
+        -B /path/to/output:/data/out
